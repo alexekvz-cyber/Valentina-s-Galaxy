@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Marte Incandescente - Sci-Fi Interactivo</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background-color: #020005; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; cursor: grab; }
+        #canvas-container:active { cursor: grabbing; }
+
+        /* --- INTERFAZ DE TEXTO FLOTANTE (UI) --- */
+        .star-popover {
+            position: absolute;
+            z-index: 10;
+            background: rgba(15, 5, 25, 0.95);
+            border: 1px solid #ff5522;
+            box-shadow: 0 0 20px rgba(255, 85, 34, 0.5);
+            color: #fff;
+            padding: 20px 24px;
+            border-radius: 12px;
+            font-size: 14px;
+            max-width: 380px;
+            pointer-events: auto;
+            opacity: 0;
+            transform: translate(-50%, -120%) scale(0.8);
+            transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            line-height: 1.6;
+            white-space: pre-line;
+            display: none;
+        }
+        .star-popover.active {
+            display: block;
+            opacity: 1;
+            transform: translate(-50%, -120%) scale(1);
+        }
+        .star-popover h3 {
+            color: #ffaa66;
+            font-size: 17px;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 600;
+        }
+
+        .popover-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 14px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(255, 85, 34, 0.3);
+        }
+        .popover-btn {
+            background: rgba(255, 85, 34, 0.2);
+            border: 1px solid #ff5522;
+            color: #ffaa66;
+            padding: 6px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+        }
+        .popover-btn:hover {
+            background: rgba(255, 85, 34, 0.6);
+            color: #fff;
+            box-shadow: 0 0 10px rgba(255, 85, 34, 0.5);
+        }
+        .popover-page-indicator {
+            font-size: 11px;
+            color: #aaa;
+        }
+
+        /* --- MODAL FINAL CENTRADO --- */
+        .final-modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 100;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.4);
+            pointer-events: auto;
+        }
+        .final-modal-overlay.active {
+            display: flex;
+        }
+        .final-modal-card {
+            background: rgba(15, 5, 25, 0.95);
+            border: 1px solid #ff5522;
+            box-shadow: 0 0 30px rgba(255, 85, 34, 0.6);
+            color: #fff;
+            padding: 30px 35px;
+            border-radius: 16px;
+            text-align: center;
+            max-width: 420px;
+            width: 90%;
+            animation: modalAppear 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        @keyframes modalAppear {
+            from { opacity: 0; transform: scale(0.7); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .final-modal-card h2 {
+            color: #ffaa66;
+            font-size: 20px;
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+        }
+        .final-modal-card p {
+            color: #e0e0e0;
+            font-size: 15px;
+            margin-bottom: 22px;
+            line-height: 1.5;
+        }
+        .final-modal-card .popover-btn {
+            padding: 10px 24px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <!-- POPOVER DE ESTRELLAS -->
+    <div id="popover" class="star-popover">
+        <h3 id="popover-title">Mensaje Encontrado</h3>
+        <p id="popover-text">Cargando datos estelares...</p>
+        <div id="popover-pagination" class="popover-controls" style="display: none;">
+            <button id="btn-prev" class="popover-btn">← Anterior</button>
+            <span id="page-indicator" class="popover-page-indicator">1 / 2</span>
+            <button id="btn-next" class="popover-btn">Siguiente →</button>
+        </div>
+    </div>
+
+    <!-- MODAL FINAL AGUJERO NEGRO -->
+    <div id="final-modal-overlay" class="final-modal-overlay">
+        <div class="final-modal-card">
+            <h2>Esta será tu galaxia</h2>
+            <p>Un lugar a donde podrás venir las veces que quieras.</p>
+            <button id="btn-restart" class="popover-btn">Volver a comenzar</button>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+
+    <script>
+        const container = document.getElementById('canvas-container');
+        const popover = document.getElementById('popover');
+        const popoverTitle = document.getElementById('popover-title');
+        const popoverText = document.getElementById('popover-text');
+        const popoverPagination = document.getElementById('popover-pagination');
+        const btnPrev = document.getElementById('btn-prev');
+        const btnNext = document.getElementById('btn-next');
+        const pageIndicator = document.getElementById('page-indicator');
+
+        const finalModalOverlay = document.getElementById('final-modal-overlay');
+        const btnRestart = document.getElementById('btn-restart');
+        
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 2, 22);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.4;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.minDistance = 6;
+        controls.maxDistance = 150;
+
+        const renderScene = new THREE.RenderPass(scene, camera);
+        const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.2, 0.5, 0.1);
+        const composer = new THREE.EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        const ambientLight = new THREE.AmbientLight(0x110505);
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight(0xffaa66, 3.5);
+        sunLight.position.set(25, 10, 15);
+        scene.add(sunLight);
+
+        // --- MARTE ---
+        const marsGroup = new THREE.Group();
+        scene.add(marsGroup);
+
+        const marsVertex = `
+            varying vec2 vUv; varying vec3 vNormal; varying vec3 vSunDirection; varying vec3 vPosition;
+            void main() {
+                vUv = uv; vNormal = normalize(normalMatrix * normal); vPosition = position;
+                vSunDirection = normalize(viewMatrix * vec4(vec3(25, 10, 15), 0.0)).xyz;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+        `;
+        const marsFragment = `
+            varying vec2 vUv; varying vec3 vNormal; varying vec3 vSunDirection; varying vec3 vPosition;
+            uniform float uTime;
+            float hash(vec3 p) { p = fract(p * vec3(443.8975, 397.2973, 491.1871)); p += dot(p.xyz, p.yzx + 19.19); return fract(p.x * p.y * p.z); }
+            float noise(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); vec3 u = f*f*(3.0-2.0*f); return mix(mix(mix(hash(i+vec3(0,0,0)), hash(i+vec3(1,0,0)), u.x), mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), u.x), u.y), mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), u.x), mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), u.x), u.y), u.z); }
+            float fbm(vec3 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.2; a *= 0.5; } return v; }
+            void main() {
+                vec3 p = vPosition * 2.0; float n = fbm(p);
+                vec3 crustColor = mix(vec3(0.65, 0.22, 0.12), vec3(0.25, 0.08, 0.05), n);
+                float lavaPattern = fbm(p * 3.5 + vec3(0.0, uTime * 0.05, 0.0));
+                float lavaMask = smoothstep(0.68, 0.75, lavaPattern);
+                vec3 lavaColor = vec3(1.5, 0.35, 0.0) * (0.8 + noise(p * 20.0 + uTime) * 0.4);
+                vec3 surface = mix(crustColor, lavaColor, lavaMask);
+                float diffuse = max(dot(vNormal, vSunDirection), 0.0);
+                vec3 finalColor = (surface * diffuse) + (lavaColor * lavaMask * 0.8);
+                gl_FragColor = vec4(finalColor, 1.0);
+            }
+        `;
+        const marsGeo = new THREE.SphereGeometry(4.5, 128, 128);
+        const marsMat = new THREE.ShaderMaterial({ vertexShader: marsVertex, fragmentShader: marsFragment, uniforms: { uTime: { value: 0 } } });
+        const mars = new THREE.Mesh(marsGeo, marsMat);
+        marsGroup.add(mars);
+
+        // --- TORMENTAS Y ATMÓSFERA ---
+        const stormVertex = `varying vec2 vUv; varying vec3 vNormal; varying vec3 vSunDirection; void main() { vUv = uv; vNormal = normalize(normalMatrix * normal); vSunDirection = normalize(viewMatrix * vec4(vec3(25, 10, 15), 0.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+        const stormFragment = `varying vec2 vUv; varying vec3 vNormal; varying vec3 vSunDirection; uniform float uTime; float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); } float noise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f); return mix(mix(hash(i + vec2(0,0)), hash(i + vec2(1,0)), u.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), u.x), u.y); } void main() { vec2 movingUv = vUv + vec2(uTime * 0.02, uTime * 0.005); float n = noise(movingUv * 15.0); float stormMask = smoothstep(0.55, 0.8, n); float diffuse = max(dot(vNormal, vSunDirection), 0.0); vec3 dustColor = vec3(0.9, 0.55, 0.2); gl_FragColor = vec4(dustColor, stormMask * (diffuse * 0.6)); }`;
+        const stormGeo = new THREE.SphereGeometry(4.55, 128, 128);
+        const stormMat = new THREE.ShaderMaterial({ vertexShader: stormVertex, fragmentShader: stormFragment, transparent: true, blending: THREE.AdditiveBlending, uniforms: { uTime: { value: 0 } } });
+        const storms = new THREE.Mesh(stormGeo, stormMat);
+        marsGroup.add(storms);
+
+        const atmosphereVertex = `varying vec3 vNormal; void main() { vNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+        const atmosphereFragment = `varying vec3 vNormal; void main() { float intensity = pow(0.7 - dot(vNormal, vec3(0, 0, 1.0)), 3.0); gl_FragColor = vec4(1.0, 0.35, 0.1, 1.0) * intensity; }`;
+        const atmosphereGeo = new THREE.SphereGeometry(4.9, 128, 128);
+        const atmosphereMat = new THREE.ShaderMaterial({ vertexShader: atmosphereVertex, fragmentShader: atmosphereFragment, blending: THREE.AdditiveBlending, side: THREE.BackSide, transparent: true });
+        const atmosphere = new THREE.Mesh(atmosphereGeo, atmosphereMat);
+        marsGroup.add(atmosphere);
+
+        // --- CONSTELACIÓN DE ARIES ---
+        const ariesGroup = new THREE.Group();
+        ariesGroup.position.set(-35, 25, -45);
+        const ariesPoints = [ new THREE.Vector3(-12, 8, 0), new THREE.Vector3(-4, 4, 0), new THREE.Vector3(0, 2, 0), new THREE.Vector3(8, 0, 0) ];
+        const lineGeo = new THREE.BufferGeometry().setFromPoints(ariesPoints);
+        const lineMat = new THREE.LineBasicMaterial({ color: 0x44ccff, transparent: true, opacity: 0.5 });
+        const ariesLine = new THREE.Line(lineGeo, lineMat);
+        ariesGroup.add(ariesLine);
+        ariesPoints.forEach(pt => {
+            const nodeGeo = new THREE.SphereGeometry(0.4, 16, 16);
+            const nodeMat = new THREE.MeshBasicMaterial({ color: 0x88eeff });
+            const node = new THREE.Mesh(nodeGeo, nodeMat);
+            node.position.copy(pt);
+            ariesGroup.add(node);
+        });
+        scene.add(ariesGroup);
+
+        // --- ESTRELLAS DE FONDO ---
+        const starCount = 3000;
+        const starGeo = new THREE.BufferGeometry();
+        const starPositions = new Float32Array(starCount * 3);
+        for(let i=0; i<starCount; i++) {
+            const radius = 50 + Math.random() * 50;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos((Math.random() * 2) - 1);
+            starPositions[i*3] = radius * Math.sin(phi) * Math.cos(theta);
+            starPositions[i*3+1] = radius * Math.sin(phi) * Math.sin(theta);
+            starPositions[i*3+2] = radius * Math.cos(phi);
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+        const pCanvas = document.createElement('canvas'); pCanvas.width = 16; pCanvas.height = 16;
+        const pCtx = pCanvas.getContext('2d'); const grad = pCtx.createRadialGradient(8,8,0, 8,8,8);
+        grad.addColorStop(0, 'rgba(255,200,150,1)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+        pCtx.fillStyle = grad; pCtx.fillRect(0,0,16,16);
+        const starTexture = new THREE.CanvasTexture(pCanvas);
+        const starMat = new THREE.PointsMaterial({ size: 0.25, map: starTexture, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+        const starField = new THREE.Points(starGeo, starMat);
+        scene.add(starField);
+
+        // --- ESTRELLAS FUGACES (RESTAURADAS AL ESTILO ORIGINAL) ---
+        const shootingStarsList = [];
+        for (let i = 0; i < 2; i++) {
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2 * 3), 3));
+            const mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 });
+            const line = new THREE.Line(geo, mat);
+            scene.add(line);
+            shootingStarsList.push({
+                mesh: line,
+                active: false,
+                progress: 0,
+                start: new THREE.Vector3(),
+                dir: new THREE.Vector3(),
+                speed: 0.01 // Restablecido a su velocidad rápida original
+            });
+        }
+
+        function triggerShootingStars() {
+            shootingStarsList.forEach(st => {
+                if (!st.active) {
+                    st.active = true;
+                    st.progress = 0;
+                    st.speed = 0.01 + Math.random() * 0.008;
+                    
+                    st.start.set(
+                        (Math.random() - 0.5) * 120,
+                        (Math.random() - 0.5) * 60 + 20,
+                        (Math.random() - 0.5) * 40
+                    );
+                    st.dir.set(
+                        (Math.random() - 0.5) * 2,
+                        -Math.random() * 2 - 0.5,
+                        (Math.random() - 0.5) * 2
+                    ).normalize();
+                }
+            });
+        }
+        setInterval(triggerShootingStars, 1200);
+
+        // --- ESTRELLAS INTERACTIVAS ---
+        const interactiveStarVertex = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+        const interactiveStarFragment = `
+            varying vec2 vUv; uniform float uTime; uniform vec3 uColor;
+            void main() {
+                float dist = length(vUv - vec2(0.5)); if (dist > 0.5) discard;
+                float pulse = 0.6 + 0.4 * sin(uTime * 8.0 + vUv.x * 10.0);
+                float glow = pow(1.0 - (dist * 2.0), 2.0);
+                gl_FragColor = vec4(uColor * glow * pulse * 3.0, glow * pulse);
+            }
+        `;
+
+        const clickableStarsData = [
+            { id: 1, pos: new THREE.Vector3(-15, 9, -10), title: "O es por tus ojos marrones", pages: ["Hay cierta belleza en el café de tus ojos. Una inexplicable dulzura que me ata y me turtura. Cierra tus ojitos marrones al sonreir como lo haces siempre, quisiera poder mirarlos eternamente."] },
+            { id: 2, pos: new THREE.Vector3(18, -5, -8), title: "A es por tu name", pages: ["Quiero llamarte por tu nombre, repetirlo una y otra vez hasta desgastarme, o desgastarte. No importa qué, siempre y cuando sea el tuyo."] },
+            { id: 3, pos: new THREE.Vector3(-7, -14, 12), title: "B es por tu belleza", pages: ["Una mujer de metro y medio y una actitud que le dobla su tamaño, camina con confianza, sonrie como una reina y ondea su cabello como princesa. Ella tiene una belleza imposible de ignorar, ella es la adulta chiquita salida de un cuento de hadas."] },
+            { id: 4, pos: new THREE.Vector3(12, 12, -9), title: "C es por la calma que me das", pages: ["Cada que te pienso le agradezco a tu fantasma que se pasea por mi mente, pues es gracias a él que concilio la paz. Por eso me agrada pensarte, porque me das calma. Una calma que trae consigo un cariño inagotable."] },
+            { id: 5, pos: new THREE.Vector3(-18, -3, 9), title: "D es por el desastre que hice", pages: ["Esta será la única estrella que hable de mí. Y será un astro de disculpa. Un brillo de perdón. La estrella que confesará mi miedo. Soy un desastre porque sé que quiero y sé que te quiero, pero el miedo y la duda me derrotan. Me alejo y te dejo porque no quiero lidiar con el miedo al rechazo. Porque si fuese cualquiera más me daría igual, pero tú me aterras, y quizás sea porque te quiero. Porque sí, te quiero, y tu presencia llena de vida mi cuerpo desganado."] },
+            { id: 6, pos: new THREE.Vector3(3, 11, 15), title: "E es por España", pages: ["Me tomaré el atrevimiento de usar esta estrella como un deseo. Porque sé lo importante que es para ti y para mí verte felíz. Domingo 19 de Julio del 2026 España ganará la copa del mundo, y tú reirás, llorarás y brincarás. Yo, seré el hombre más felíz del mundo viéndote orgullosa, con esa sonrisa traviesa y esos ojitos pequeñitos."] },
+            { id: 7, pos: new THREE.Vector3(-10, 14, 5), title: "F es por lo fácil que es quererte", pages: ["¿Cómo resulta tan complicado explicar algo tan sencillo? ¿Que palabras debería usar y en que idioma debería hablar? Los versos que escriba tendrían que hacerle justicia a todo lo que eres. Los puntos y comas tienen que hacer las pausas correctas para que entiendas todo lo que veo en ti. Eres fácil de querer y dificil de olvidar. Cada estrella de estas las usaré para hacertelo recordar."] },
+            { id: 8, pos: new THREE.Vector3(15, -10, 10), title: "G es por lo graciosa que eres", pages: ["Existe cierto brillo en la forma en la que ríes que me atrae. Un pequeño destello entre tantas sonrisas que me obliga a reír. Es tu humor, especulo, que no tiene límites ni se rige por ninguna norma. Que atractiva la forma en la que sonries de labios pegados, arrugando la carita como si contuvieras una felicidad desbordante. Eres tan graciosa que serías capaz de hacer reír a la tristeza y emocionar a la pereza."] },
+            { id: 9, pos: new THREE.Vector3(-5, -18, -9), title: "H es por la hipérbole que nace de ti", pages: ["Te pienso y todo se distorsiona como si mi mi alma no estuviera preparada para tener algo tan valioso, ni mi corazón acostumbrado a sentir de esta forma. Todo se desencaja, no existe métrica ni pausa, porque todo se sobrevuela. Te escribo y mis manos son independientes, pues te escriben lo que mi cabeza no procesa. Eres todo lo que no puedo controlar, pero quisiera poseer. Te resumo a una hipérbole, pues los sentimientos que causas son irremediablemente exaggeratedos."] },
+            { id: 10, pos: new THREE.Vector3(19, 7, 4), title: "I es por lo ingrato que he sido", pages: ["Es posible que me veas con unos ojos incomprensibles, pues mis acciones no dan crédito a lo que digo y pienso. No le hacen justicia a lo que siento, por eso soy un ingrato. Tendría que agradecerte por insistir y rogarte por permitirme redimirme, porque lo deseo. Quisiera la oportunidad de cambiar lo que el miedo ha forjado en mí y permitirme sentir."] },
+            { id: 11, pos: new THREE.Vector3(-13, -10, -10), title: "J es por el juramento que haré", pages: ["Que de mis muñecas brote la sangre de mis venas para así poder firmar el juramento que cada día pienso con sumo dolor. No lo sabes, ni te lo imaginas, pero me duele funéstamente el corazón al pensar que tal vez estoy volviendo a soñar despierto. Que tal vez no eres real, o quizas no como quisiera que lo fueras. Por eso firmo este juramento que en letras pequeñas aclara que te querré sin importar lo que pase."] },
+            { id: 12, pos: new THREE.Vector3(8, -15, -7), title: "K es por el karma", pages: ["Todo lo que digas, pienses o hagas afectará directa y naturally a tu destino y tus próximas vidas. Si el budismo está en lo cierto, ¿Que clase de acciones habré tomado para tener la dicha de haberte conocido? Con qué intensidad habré pensado en la suerte o que barbaries habré dicho para merecerte. Es inexplicable, pero si el destino seguirá un curso y el karma se encargará de él, deseo con toda mi alma sea junto a ti."] },
+            { id: 13, pos: new THREE.Vector3(-3, 18, 7), title: "L es por cada uno de tus lunares", pages: ["Al cerrar los ojos muchas veces vuelvo a aquella conversación que tuvimos. Casual, banal y tan absurda, pero que iluminó una pequeña esquina de mi corazón. No puedo olvidar los lunares que me mostraste, tus favoritos y los que no podías mostrarme. Tú expectante de mí y yo tan perdido en ti. No lo NOTASTE, no pudiste haberlo notado. Escondí con frenesí esas enormes ansias de besar cada uno de tus lunares, quererte y hacer de tus favoritos los míos."] },
+            { id: 14, pos: new THREE.Vector3(13, 3, -16), title: "M es por las miradas que me das", pages: ["De a poquito me he memorizado la cantidad de párpados que cubren tus ojos. Poco a poco los he detailed sin que me vieras verte. Y es que si pudiera desenredar el nudo que causan tus miradas, entenderías porque no te lo he dicho antes. Voltea los ojos como lo sabes hacer, entrecierralos denotando odiosidad. Expresa esa innegable felicidad que derrochas como solo tú puedes hacerlo con tus ojitos, con esa mirada divina que tanto me fascinan."] },
+            { id: 15, pos: new THREE.Vector3(-16, 5, 11), title: "N es por la nobleza de tu corazón", pages: ["¿Por qué habiendo recibido tanto daño aún eres capaz de querer con tanta pureza? Eres digna de llamarte pura, pues tu espíritu es noble. Valiente, empática y humilde niña, eres capaz de amar a quién sea, y eso es invaluable. Nadie podría decirte jamás que eres egoista, pues ayudas a quién lo necesita y pese a tenerlo todo, el valor de la humildad lo tienes grabado en el corazón."] },
+            { id: 16, pos: new THREE.Vector3(7, 15, -11), title: "P es por Puky", pages: ["Es obligatorio hacerle honor a tu pequeño angel de la guarda poniendole una estrella a su nombre. Aunque a veces te saque de quicio, es la única que jamás te dejará llorar a solas. Tu mejor amiga y quien jamás se separará de tu lado. Tu pequeño angelito que le encanta dormir contigo y guiñarte los ojitos, acurrucarse a tu lado y protegerte en tus noches de insomnio."] },
+            { id: 17, pos: new THREE.Vector3(-11, 7, 13), title: "Q es por química", pages: ["Entre tantos recuerdos permanece latente el sentimiento pasional que le tienes a tu carrera. Enorgullécete de amar lo que haces. Siéntete gigante por disfrutar lo que estudias. Esa sensación que causas en mí al hablar de tu pasión es increible y si te escucho con detenimiento, casi puedo ver tu futuro como la ingeniera más hermosa y talentosa de todas. Un título que tú misma lograrás, porque nada te detiene, y porque si hay algo que supera tu belleza es tu inteligencia."] },
+            { id: 18, pos: new THREE.Vector3(10, -13, -10), title: "R es por el romance", pages: ["Alguna vez me dijiste que pagaste un karma por no haber amado a quienes te amaron, pero ahora creoque estás equivocada. Es imposible sugerir que lo que pasaste fue merecido. El hombre es esencialmente estúpido, y el no haberte visto con los ojos más brillantes y enamorados de todos es prueba de esa estupidez. Porque eres la prueba viviente del romance. Amas las flores, las romcom, los dulces, el vino, las cenas romanticas, la poesía y la belleza femenina. Eres la prueba viviente de que si el romance tuviera un rostro, sería el tuyo. Cuánta suerte habría que tener para vivirlo a tu lado."] },
+            { id: 19, pos: new THREE.Vector3(-16, -8, -6), title: "S es por Snoppy", pages: ["Cada una de las estrellas tiene un significado y, en esencia, esta galaxia te pertenece. Todo lo que alberga este pequeño cuerpo celeste es tuyo y siempre lo será. Por eso, dedicaré este brillante copo estelar a uno de tus gustos más simpáticos. Es dificil verlo, pero detrás de esa mujer de piel canela dulce y ojitos de almendra, existe una niña que la apoderan sus gustos infantiles. Una princesita que jamás dejará en el olvido sus cosas favoritas en el mundo y guardará un espacio en su corazón para cada una de ellas. Snoppy es una de estas tantas reliquias que tu pecho duermen."] },
+            { id: 20, pos: new THREE.Vector3(5, 16, 10), title: "T es por todo lo que no te he dicho", pages: [
+                "Espero que esta sea la última estrella que tus hermosos e incomparables ojitos cafés lean, pues significa para mí el principio de todo.\n\nAlguna vez creí en el destino. Que el mundo tenía reservado para cada uno de nosotros un plan a seguir y que irrevocablemente tendríamos que cumplir. Pero, aunque te parezca dificil de creer, no existió destino, karma, suerte ni ninguna divinidad. Te vi y decidí forjar la causalidad más bonita jamás pensada. Me acerqué a ti. Al final de cuentas creo que te debo una disculpa por eso, quizás fue un error y haberte hablado, pues ahora estoy afrontando el miedo más intenso que he vivido. Miedo a perder. Yo, que jamás le he temido a la carencia, pues todo significaba nada, temo perderte. Aunque para perderte debo tenerte, y no te tengo.",
+                "Extraño cada minuto de llamada y cada mensaje tuyo que olvidaba contestar por jugar. Extraño verte cada día y tener la valentía de sostener conversaciones. Quizas no lo entiendas, pero extraño algo que es posible nunca haya estado y es extraño, pero te extraño. Mientras más tiempo pasa, soy less capaz de recuperarlo, porque soy o muy cobarde o muy estúpido, pero el miedo me funde los huesos y me congela cuando abro tu chat.\n\nHe visto más veces de las que puedo contar tu grwm, porque no importa cuantas veces lo vea, aún sonrío a la pantalla y al terminar, aún me lamento infinitamente por haber hecho un desastre con nuestra convivencia.\n\nTerror, miedo, angustia, espanto, temor, pavor. No me alcanzarían los sinonimos para expresar el sentimiento de pérdida que tengo al no ser capaz de volver a lo que era, a lo que quería que fuera."
+            ] }
+        ];
+
+        const interactiveStarsGroup = new THREE.Group();
+        const starsMeshArray = [];
+        const COLOR_NORMAL = 0xff7733;
+        const COLOR_SELECTED = 0x88001b;
+
+        const baseStarMat = new THREE.ShaderMaterial({
+            vertexShader: interactiveStarVertex, fragmentShader: interactiveStarFragment,
+            transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+            uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(COLOR_NORMAL) } }
+        });
+
+        clickableStarsData.forEach(data => {
+            const starGeo = new THREE.PlaneGeometry(0.7, 0.7);
+            const uniqueMat = baseStarMat.clone();
+            const mesh = new THREE.Mesh(starGeo, uniqueMat);
+            mesh.position.copy(data.pos);
+            mesh.userData = { ...data, initialPos: data.pos.clone(), hasBeenOpened: false };
+            interactiveStarsGroup.add(mesh);
+            starsMeshArray.push(mesh);
+        });
+        scene.add(interactiveStarsGroup);
+
+        // --- AGUJERO NEGRO ---
+        const blackHoleGroup = new THREE.Group();
+        blackHoleGroup.scale.set(0, 0, 0);
+
+        const bhCoreGeo = new THREE.SphereGeometry(3.0, 64, 64);
+        const bhCoreMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+        const bhCore = new THREE.Mesh(bhCoreGeo, bhCoreMat);
+        blackHoleGroup.add(bhCore);
+
+        const bhLensGeo = new THREE.SphereGeometry(3.8, 64, 64);
+        const bhLensVertex = `varying vec3 vNormal; void main() { vNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+        const bhLensFragment = `varying vec3 vNormal; void main() { float intensity = pow(0.6 - dot(vNormal, vec3(0, 0, 1.0)), 2.0); gl_FragColor = vec4(0.8, 0.9, 1.0, 1.0) * intensity * 1.5; }`;
+        const bhLensMat = new THREE.ShaderMaterial({ vertexShader: bhLensVertex, fragmentShader: bhLensFragment, blending: THREE.AdditiveBlending, side: THREE.BackSide, transparent: true });
+        const bhLens = new THREE.Mesh(bhLensGeo, bhLensMat);
+        blackHoleGroup.add(bhLens);
+
+        const bhDiskGeo = new THREE.RingGeometry(3.2, 10.0, 128);
+        const bhDiskVertex = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+        const bhDiskFragment = `
+            varying vec2 vUv; uniform float uTime;
+            float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+            float noise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f); return mix(mix(hash(i), hash(i + vec2(1.0,0.0)), u.x), mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), u.x), u.y); }
+            void main() {
+                vec2 st = vUv - vec2(0.5);
+                float r = length(st) * 2.0;
+                if (r < 0.32 || r > 1.0) discard;
+                float angle = atan(st.y, st.x);
+                float speed = uTime * (2.0 / r); 
+                float n = noise(vec2(angle * 6.0 + speed, r * 12.0));
+                
+                vec3 colInner = vec3(0.3, 0.7, 1.5);
+                vec3 colMid = vec3(1.8, 0.6, 0.1);
+                vec3 colOuter = vec3(0.5, 0.05, 0.01);
+                
+                vec3 col = mix(colInner, colMid, smoothstep(0.32, 0.6, r));
+                col = mix(col, colOuter, smoothstep(0.6, 1.0, r));
+                
+                float alpha = smoothstep(0.32, 0.38, r) * (1.0 - smoothstep(0.85, 1.0, r));
+                gl_FragColor = vec4(col * (0.8 + n * 0.6), alpha);
+            }
+        `;
+        const bhDiskMat = new THREE.ShaderMaterial({
+            vertexShader: bhDiskVertex, fragmentShader: bhDiskFragment,
+            side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending,
+            uniforms: { uTime: { value: 0 } }
+        });
+        const bhDisk = new THREE.Mesh(bhDiskGeo, bhDiskMat);
+        bhDisk.rotation.x = Math.PI / 2.5;
+        blackHoleGroup.add(bhDisk);
+        scene.add(blackHoleGroup);
+
+        const shockwaveGeo = new THREE.SphereGeometry(1, 64, 64);
+        const shockwaveMat = new THREE.MeshBasicMaterial({ color: 0x88eeff, transparent: true, opacity: 0 });
+        const shockwave = new THREE.Mesh(shockwaveGeo, shockwaveMat);
+        scene.add(shockwave);
+
+        // --- ESTADOS Y CONTROL DE SECUENCIA ---
+        let sequencePhase = 'IDLE'; 
+        let sequenceTimer = 0;
+        let planetScale = 1.0;
+        let finalTimerStarted = false;
+
+        function checkTriggerSequence() {
+            if (sequencePhase !== 'IDLE') return;
+            const allOpened = starsMeshArray.every(m => m.userData.hasBeenOpened);
+            if (allOpened) {
+                sequencePhase = 'UNSTABLE';
+                sequenceTimer = 0;
+            }
+        }
+
+        // --- CONTROLES DE POPOVER ---
+        let selectedStar = null;
+        let currentPageIndex = 0;
+
+        function renderPage() {
+            if (!selectedStar) return;
+            const pages = selectedStar.userData.pages;
+            popoverTitle.innerText = selectedStar.userData.title;
+            popoverText.innerText = pages[currentPageIndex];
+
+            if (pages.length > 1) {
+                popoverPagination.style.display = 'flex';
+                pageIndicator.innerText = `${currentPageIndex + 1} / ${pages.length}`;
+                btnPrev.style.visibility = currentPageIndex === 0 ? 'hidden' : 'visible';
+                btnNext.style.visibility = currentPageIndex === pages.length - 1 ? 'hidden' : 'visible';
+            } else {
+                popoverPagination.style.display = 'none';
+            }
+        }
+
+        btnPrev.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (currentPageIndex > 0) { currentPageIndex--; renderPage(); }
+        });
+
+        btnNext.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (selectedStar && currentPageIndex < selectedStar.userData.pages.length - 1) { currentPageIndex++; renderPage(); }
+        });
+
+        // REINICIO
+        btnRestart.addEventListener('click', (e) => {
+            e.stopPropagation();
+            finalModalOverlay.classList.remove('active');
+            finalTimerStarted = false;
+            sequencePhase = 'RESTORING';
+        });
+
+        // --- INTERACCIÓN BARRA ESPACIADORA Y RATÓN ---
+        let isImplodingManual = false;
+        let isReboundingManual = false;
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !isImplodingManual && !isReboundingManual && sequencePhase === 'IDLE') {
+                isImplodingManual = true;
+            }
+        });
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let isDraggingPlanet = false;
+        let previousMousePosition = { x: 0, y: 0 };
+
+        window.addEventListener('pointerdown', (event) => {
+            if (popover.contains(event.target) || finalModalOverlay.contains(event.target) || sequencePhase !== 'IDLE') return;
+
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            const starIntersects = raycaster.intersectObjects(starsMeshArray);
+            if (starIntersects.length > 0) {
+                const clickedMesh = starIntersects[0].object;
+                selectedStar = clickedMesh;
+                selectedStar.userData.hasBeenOpened = true;
+                currentPageIndex = 0;
+
+                renderPage();
+                popover.classList.add('active');
+                clickedMesh.material.uniforms.uColor.value.setHex(COLOR_SELECTED);
+                return;
+            }
+
+            const marsIntersects = raycaster.intersectObject(mars);
+            if (marsIntersects.length > 0) {
+                isDraggingPlanet = true;
+                controls.enabled = false;
+                previousMousePosition = { x: event.clientX, y: event.clientY };
+            } else {
+                if (popover.classList.contains('active')) {
+                    popover.classList.remove('active');
+                    selectedStar = null;
+                    checkTriggerSequence();
+                }
+            }
+        });
+
+        window.addEventListener('pointermove', (event) => {
+            if (isDraggingPlanet) {
+                const deltaX = event.clientX - previousMousePosition.x;
+                const deltaY = event.clientY - previousMousePosition.y;
+                marsGroup.rotation.y += deltaX * 0.005;
+                marsGroup.rotation.x += deltaY * 0.005;
+                previousMousePosition = { x: event.clientX, y: event.clientY };
+            }
+        });
+
+        window.addEventListener('pointerup', () => {
+            isDraggingPlanet = false;
+            controls.enabled = true;
+        });
+
+        function updatePopoverPosition() {
+            if (!selectedStar) return;
+            const wp = new THREE.Vector3();
+            selectedStar.getWorldPosition(wp);
+            wp.project(camera);
+            const x = (wp.x * .5 + .5) * window.innerWidth;
+            const y = (-(wp.y * .5) + .5) * window.innerHeight;
+            popover.style.left = `${x}px`;
+            popover.style.top = `${y}px`;
+        }
+
+        // --- BUCLE DE ANIMACIÓN Y RENDERIZADO ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const elapsedTime = clock.getElapsedTime();
+
+            marsMat.uniforms.uTime.value = elapsedTime;
+            stormMat.uniforms.uTime.value = elapsedTime;
+            bhDiskMat.uniforms.uTime.value = elapsedTime;
+
+            // --- ANIMACIÓN DE ESTRELLAS FUGACES ---
+            shootingStarsList.forEach(st => {
+                if (st.active && sequencePhase === 'IDLE') {
+                    st.progress += st.speed;
+                    const headPos = st.start.clone().add(st.dir.clone().multiplyScalar(st.progress * 100));
+                    const tailPos = headPos.clone().sub(st.dir.clone().multiplyScalar(15));
+
+                    const posAttr = st.mesh.geometry.attributes.position;
+                    posAttr.setXYZ(0, headPos.x, headPos.y, headPos.z);
+                    posAttr.setXYZ(1, tailPos.x, tailPos.y, tailPos.z);
+                    posAttr.needsUpdate = true;
+
+                    st.mesh.material.opacity = Math.sin(st.progress * Math.PI);
+
+                    if (st.progress >= 1.0) {
+                        st.active = false;
+                        st.mesh.material.opacity = 0;
+                    }
+                }
+            });
+
+            // --- ANIMACIÓN MANUAL ESPACIADORA ---
+            if (isImplodingManual) {
+                planetScale -= 0.05;
+                if (planetScale <= 0.01) { planetScale = 0.01; isImplodingManual = false; isReboundingManual = true; }
+                marsGroup.scale.set(planetScale, planetScale, planetScale);
+            } else if (isReboundingManual) {
+                planetScale += 0.03;
+                if (planetScale >= 1.0) { planetScale = 1.0; isReboundingManual = false; }
+                marsGroup.scale.set(planetScale, planetScale, planetScale);
+            }
+
+            // --- SECUENCIA DE CATACLISMO ---
+            if (sequencePhase === 'UNSTABLE') {
+                sequenceTimer += 0.016;
+                marsGroup.position.x = (Math.random() - 0.5) * 0.25;
+                marsGroup.position.y = (Math.random() - 0.5) * 0.25;
+
+                if (sequenceTimer >= 2.5) {
+                    sequencePhase = 'IMPLODING';
+                    sequenceTimer = 0;
+                }
+            } else if (sequencePhase === 'IMPLODING') {
+                marsGroup.position.set(0,0,0);
+                planetScale -= 0.008;
+
+                starsMeshArray.forEach(m => {
+                    m.position.lerp(new THREE.Vector3(0,0,0), 0.02);
+                });
+
+                marsGroup.scale.set(Math.max(planetScale, 0), Math.max(planetScale, 0), Math.max(planetScale, 0));
+                
+                if (planetScale <= 0.01) {
+                    sequencePhase = 'EXPLODING';
+                    shockwave.scale.set(1, 1, 1);
+                    shockwaveMat.opacity = 1.0;
+                }
+            } else if (sequencePhase === 'EXPLODING') {
+                shockwave.scale.addScalar(3.5);
+                shockwaveMat.opacity -= 0.02;
+
+                marsGroup.visible = false;
+                interactiveStarsGroup.visible = false;
+                ariesGroup.visible = false;
+                starField.visible = false;
+
+                if (shockwaveMat.opacity <= 0) {
+                    sequencePhase = 'BLACK_HOLE';
+                }
+            } else if (sequencePhase === 'BLACK_HOLE') {
+                if (blackHoleGroup.scale.x < 1.0) {
+                    blackHoleGroup.scale.addScalar(0.02);
+                } else if (!finalTimerStarted) {
+                    finalTimerStarted = true;
+                    setTimeout(() => {
+                        finalModalOverlay.classList.add('active');
+                    }, 3000);
+                }
+                blackHoleGroup.rotation.y += 0.005;
+            } else if (sequencePhase === 'RESTORING') {
+                blackHoleGroup.scale.subScalar(0.04);
+                if (blackHoleGroup.scale.x <= 0) {
+                    blackHoleGroup.scale.set(0, 0, 0);
+
+                    marsGroup.visible = true;
+                    interactiveStarsGroup.visible = true;
+                    ariesGroup.visible = true;
+                    starField.visible = true;
+
+                    planetScale = 1.0;
+                    marsGroup.scale.set(1, 1, 1);
+
+                    starsMeshArray.forEach(m => {
+                        m.position.copy(m.userData.initialPos);
+                        m.userData.hasBeenOpened = false;
+                    });
+
+                    sequencePhase = 'IDLE';
+                }
+            }
+
+            // Renderizado de Estrellas
+            starsMeshArray.forEach(mesh => {
+                mesh.material.uniforms.uTime.value = elapsedTime;
+                mesh.lookAt(camera.position);
+                
+                if(mesh.userData.hasBeenOpened) {
+                    mesh.material.uniforms.uColor.value.setHex(COLOR_SELECTED);
+                } else {
+                    mesh.material.uniforms.uColor.value.setHex(COLOR_NORMAL);
+                }
+            });
+
+            if (!isDraggingPlanet && sequencePhase === 'IDLE') {
+                marsGroup.rotation.y += 0.004;
+            }
+            
+            starField.rotation.y += 0.00005;
+            ariesGroup.rotation.y += 0.00005;
+
+            controls.update();
+            updatePopoverPosition();
+            composer.render();
+        }
+
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
